@@ -1,5 +1,6 @@
 package com.wynnmestorage.guided;
 
+import com.wynnmestorage.builds.BuildEquipController;
 import com.wynnmestorage.config.ModConfig;
 import com.wynnmestorage.mixin.AbstractContainerScreenAccessor;
 import com.wynnmestorage.session.BankSessionManager;
@@ -7,13 +8,15 @@ import com.wynnmestorage.util.Loc;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.ContainerScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.world.inventory.Slot;
 
 /**
  * Renders a Wynncraft-styled visual step-by-step instruction banner and pulsing slot beacon
- * directly over the live bank ContainerScreen while a 100%-manual guided sequence is active,
- * and smoothly glides the mouse cursor onto each new target slot so the user only needs to press the prompted key/click.
+ * directly over live Bank ContainerScreens and player InventoryScreens while a 100%-manual
+ * guided sequence is active, and optionally glides the cursor onto each new target slot.
  */
 public final class GuidedOverlayRenderer {
     private static final int COL_PANEL_BG = 0xEE3D2F24;
@@ -49,6 +52,55 @@ public final class GuidedOverlayRenderer {
             return;
         }
 
+        renderOverlayCommon(
+                screen,
+                g,
+                guidance.headerText(),
+                guidance.instructionText(),
+                guidance.shortBadge(),
+                guidance.highlightColor(),
+                guidance.isWarning(),
+                guidance.completed(),
+                guidance.targetSlotIndex(),
+                mgr.currentPage() + ":" + guidance.targetSlotIndex() + ":"
+                        + (screen.getMenu().getCarried().isEmpty() ? 0 : 1));
+    }
+
+    public static void renderOnInventoryScreen(InventoryScreen screen, GuiGraphicsExtractor g) {
+        BuildEquipController ctrl = BuildEquipController.get();
+        if (!ctrl.isGuidedActive()) {
+            return;
+        }
+        BuildEquipController.GuidedInventoryGuidance guidance = ctrl.evaluateGuidedStep(screen.getMenu());
+        if (guidance == null) {
+            CURSOR_MOVER.reset();
+            return;
+        }
+        renderOverlayCommon(
+                screen,
+                g,
+                guidance.headerText(),
+                guidance.instructionText(),
+                guidance.shortBadge(),
+                guidance.highlightColor(),
+                guidance.isWarning(),
+                guidance.completed(),
+                guidance.targetMenuSlot(),
+                "inv:" + guidance.targetMenuSlot() + ":"
+                        + (screen.getMenu().getCarried().isEmpty() ? 0 : 1));
+    }
+
+    private static void renderOverlayCommon(
+            AbstractContainerScreen<?> screen,
+            GuiGraphicsExtractor g,
+            String headerText,
+            String instructionText,
+            String shortBadge,
+            int highlightColor,
+            boolean isWarning,
+            boolean completed,
+            int targetSlot,
+            String cursorStepKey) {
         Minecraft mc = Minecraft.getInstance();
         Font font = mc.font;
 
@@ -61,34 +113,31 @@ public final class GuidedOverlayRenderer {
         int by = 6;
 
         g.fill(bx, by, bx + bannerW, by + bannerH, COL_PANEL_BG);
-        g.outline(bx, by, bannerW, bannerH, guidance.highlightColor());
+        g.outline(bx, by, bannerW, bannerH, highlightColor);
         g.outline(bx - 1, by - 1, bannerW + 2, bannerH + 2, COL_PANEL_BORDER);
 
-        String headerFull = guidance.headerText() + "  " + Loc.trOr("wynnmestorage.guide.esc_hint", "[Esc — cancel]");
+        String headerFull = headerText + "  " + Loc.trOr("wynnmestorage.guide.esc_hint", "[Esc — cancel]");
         String headerClip = font.plainSubstrByWidth(headerFull, bannerW - 12);
-        String instrClip = font.plainSubstrByWidth(guidance.instructionText(), bannerW - 12);
+        String instrClip = font.plainSubstrByWidth(instructionText, bannerW - 12);
         g.text(font, headerClip, bx + (bannerW - font.width(headerClip)) / 2, by + 5, COL_GOLD, true);
-        int instrCol = guidance.isWarning() ? 0xFFFF7A6B : (guidance.completed() ? 0xFF7AE582 : COL_TEXT);
+        int instrCol = isWarning ? 0xFFFF7A6B : (completed ? 0xFF7AE582 : COL_TEXT);
         g.text(font, instrClip, bx + (bannerW - font.width(instrClip)) / 2, by + 19, instrCol, true);
 
         // 2. Pulsing beacon + floating arrow + smooth cursor guide onto target slot
-        int targetSlot = guidance.targetSlotIndex();
         if (targetSlot >= 0 && targetSlot < screen.getMenu().slots.size()) {
             AbstractContainerScreenAccessor acc = (AbstractContainerScreenAccessor) screen;
             Slot slot = screen.getMenu().getSlot(targetSlot);
             int sx = acc.wynnmestorage$getLeftPos() + slot.x;
             int sy = acc.wynnmestorage$getTopPos() + slot.y;
 
-            // Smoothly glide cursor onto target slot center whenever target slot/page changes
-            if (ModConfig.get().guidedAutoMoveCursor && !guidance.completed()) {
-                String stepKey = mgr.currentPage() + ":" + targetSlot + ":" + (screen.getMenu().getCarried().isEmpty() ? 0 : 1);
-                CURSOR_MOVER.update(mc, stepKey, sx + 8.0, sy + 8.0);
+            if (ModConfig.get().guidedAutoMoveCursor && !completed) {
+                CURSOR_MOVER.update(mc, cursorStepKey, sx + 8.0, sy + 8.0);
             }
 
             double timeSec = System.currentTimeMillis() / 1000.0;
             double pulse = 0.5 + 0.5 * Math.sin(timeSec * 7.0);
             int glowAlpha = (int) (0x38 + pulse * 0x44);
-            int rgb = guidance.highlightColor() & 0xFFFFFF;
+            int rgb = highlightColor & 0xFFFFFF;
             int glowColor = (glowAlpha << 24) | rgb;
             int borderColor = 0xFF000000 | rgb;
 
@@ -97,8 +146,8 @@ public final class GuidedOverlayRenderer {
             g.outline(sx - 2, sy - 2, 20, 20, COL_PANEL_BORDER);
 
             int bobOffset = (int) Math.round(Math.sin(timeSec * 8.0) * 2.0);
-            String badge = guidance.shortBadge() != null && !guidance.shortBadge().isEmpty()
-                    ? guidance.shortBadge() + " ▼"
+            String badge = shortBadge != null && !shortBadge.isEmpty()
+                    ? shortBadge + " ▼"
                     : "▼";
             int bw = font.width(badge) + 6;
             int bh = 12;
@@ -106,7 +155,7 @@ public final class GuidedOverlayRenderer {
             int tagY = sy - bh - 4 + bobOffset;
             if (tagY < by + bannerH + 2) {
                 tagY = sy + 20 - bobOffset;
-                badge = "▲ " + (guidance.shortBadge() != null ? guidance.shortBadge() : "");
+                badge = "▲ " + (shortBadge != null ? shortBadge : "");
                 bw = font.width(badge) + 6;
                 tagX = Math.clamp(sx + 8 - bw / 2, 2, screen.width - bw - 2);
             }

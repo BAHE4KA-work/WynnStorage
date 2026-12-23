@@ -7,6 +7,7 @@ import com.wynnmestorage.model.ItemClassifier;
 import com.wynnmestorage.model.SlotRef;
 import com.wynnmestorage.transfer.CompactionPlanner;
 import com.wynnmestorage.util.Loc;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -25,7 +26,9 @@ public final class GuidedActionController {
         MANUAL_SCAN,
         TAKE,
         DEPOSIT,
-        COMPACT
+        COMPACT,
+        TAKE_BATCH,
+        DEPOSIT_BATCH
     }
 
     public enum ActionHint {
@@ -83,6 +86,12 @@ public final class GuidedActionController {
     private int compactBufferSlot = -1;
     private ItemStack compactBufferedTemplate = ItemStack.EMPTY;
 
+    // BATCH fields (for build gear withdraw/stash)
+    private record BatchItem(ItemStack template, String name, int initialPlayerCount) {}
+    private final List<BatchItem> batchRemaining = new ArrayList<>();
+    private int batchTotal = 0;
+    private int batchDone = 0;
+
     private Guidance currentGuidance;
 
     public boolean isActive() {
@@ -105,6 +114,9 @@ public final class GuidedActionController {
         this.compactBufferSlot = -1;
         this.compactBufferedTemplate = ItemStack.EMPTY;
         this.visitedPagesInScan.clear();
+        this.batchRemaining.clear();
+        this.batchTotal = 0;
+        this.batchDone = 0;
     }
 
     public void startManualScan(int currentPage) {
@@ -152,6 +164,52 @@ public final class GuidedActionController {
         this.initialUsedSlots = currentUsedSlots;
     }
 
+    public void startTakeBatch(List<ItemStack> items, ChestMenu menu) {
+        cancel();
+        if (items == null || items.isEmpty() || menu == null) {
+            return;
+        }
+        this.active = true;
+        this.goalType = GoalType.TAKE_BATCH;
+        for (ItemStack st : items) {
+            if (st != null && !st.isEmpty()) {
+                ItemStack t = st.copyWithCount(1);
+                String name = ItemClassifier.classify(t).plainName();
+                int baseline = countMatchingInPlayer(menu, t);
+                this.batchRemaining.add(new BatchItem(t, name, baseline));
+            }
+        }
+        this.batchTotal = this.batchRemaining.size();
+        this.batchDone = 0;
+        if (this.batchTotal == 0) {
+            cancel();
+        }
+    }
+
+    public void startDepositBatch(List<ItemStack> items, ChestMenu menu) {
+        cancel();
+        if (items == null || items.isEmpty() || menu == null) {
+            return;
+        }
+        this.active = true;
+        this.goalType = GoalType.DEPOSIT_BATCH;
+        for (ItemStack st : items) {
+            if (st != null && !st.isEmpty()) {
+                ItemStack t = st.copyWithCount(1);
+                String name = ItemClassifier.classify(t).plainName();
+                int baseline = countMatchingInFreeMainInv(menu, t);
+                if (baseline > 0) {
+                    this.batchRemaining.add(new BatchItem(t, name, baseline));
+                }
+            }
+        }
+        this.batchTotal = this.batchRemaining.size();
+        this.batchDone = 0;
+        if (this.batchTotal == 0) {
+            cancel();
+        }
+    }
+
     /**
      * Recomputes the exact next manual click instruction from the live ChestMenu and BankIndex.
      */
@@ -169,6 +227,8 @@ public final class GuidedActionController {
             case TAKE -> evaluateTake(menu, bankIndex, pageInfo);
             case DEPOSIT -> evaluateDeposit(menu, bankIndex, pageInfo);
             case COMPACT -> evaluateCompact(menu, bankIndex, pageInfo);
+            case TAKE_BATCH -> evaluateTakeBatch(menu, bankIndex, pageInfo);
+            case DEPOSIT_BATCH -> evaluateDepositBatch(menu, bankIndex, pageInfo);
         };
         return currentGuidance;
     }
@@ -824,6 +884,266 @@ public final class GuidedActionController {
                                 liveDonor.getCount()));
             }
         };
+    }
+
+    private Guidance evaluateTakeBatch(ChestMenu menu, BankIndex bankIndex, BankPageParser.PageInfo pageInfo) {
+        int curPage = pageInfo.currentPage();
+        // Prune items already moved into player inventory (or missing from bank)
+        List<BatchItem> stillNeeded = new ArrayList<>();
+        for (BatchItem b : batchRemaining) {
+            int nowPlayer = countMatchingInPlayer(menu, b.template());
+            if (nowPlayer > b.initialPlayerCount()) {
+                batchDone++;
+                continue;
+            }
+            if (bankIndex.findMatchingLocations(b.template()).isEmpty()
+                    && (menu.getCarried().isEmpty()
+                            || !ItemStack.isSameItemSameComponents(menu.getCarried(), b.template()))) {
+                continue;
+            }
+            stillNeeded.add(b);
+        }
+        batchRemaining.clear();
+        batchRemaining.addAll(stillNeeded);
+
+        String header = Loc.trOr(
+                "wynnmestorage.builds.guide.take_batch_header",
+                "Build gear from bank  |  Taken: %s/%s",
+                batchDone,
+                batchTotal);
+
+        ItemStack carried = menu.getCarried();
+        if (!carried.isEmpty()) {
+            int dest = findBestPlayerDestSlot(menu, carried, carried.getMaxStackSize(), carried.getCount());
+            if (dest != -1) {
+                return new Guidance(
+                        false,
+                        false,
+                        dest,
+                        ActionHint.LEFT_CLICK.badge(),
+                        ActionHint.SHIFT_LEFT.color(),
+                        header,
+                        Loc.trOr(
+                                "wynnmestorage.guide.take.place_inv",
+                                "Left-click the inventory slot to place %s",
+                                carried.getCount()));
+            }
+            return new Guidance(
+                    false,
+                    true,
+                    -1,
+                    ActionHint.WARNING.badge(),
+                    ActionHint.WARNING.color(),
+                    header,
+                    Loc.trOr(
+                            "wynnmestorage.guide.cursor_foreign",
+                            "Place the unrelated item on your cursor into an empty slot"));
+        }
+
+        if (batchRemaining.isEmpty()) {
+            return new Guidance(
+                    true,
+                    false,
+                    -1,
+                    ActionHint.DONE.badge(),
+                    ActionHint.DONE.color(),
+                    header,
+                    Loc.trOr("wynnmestorage.builds.guide.take_batch_done", "Done! Pulled %s build items.", batchDone));
+        }
+
+        // Prefer an item already sitting on curPage so user finishes the current page before flipping!
+        BatchItem chosenItem = batchRemaining.getFirst();
+        SlotRef chosenSlot = null;
+        for (BatchItem cand : batchRemaining) {
+            List<SlotRef> locs = bankIndex.findMatchingLocations(cand.template());
+            for (SlotRef ref : locs) {
+                if (ref.page() == curPage) {
+                    chosenItem = cand;
+                    chosenSlot = ref;
+                    break;
+                }
+            }
+            if (chosenSlot != null) {
+                break;
+            }
+            if (chosenSlot == null && !locs.isEmpty()) {
+                chosenItem = cand;
+                chosenSlot = locs.getFirst();
+            }
+        }
+        if (chosenSlot == null) {
+            return new Guidance(
+                    true,
+                    false,
+                    -1,
+                    ActionHint.DONE.badge(),
+                    ActionHint.DONE.color(),
+                    header,
+                    Loc.trOr("wynnmestorage.builds.guide.take_batch_done", "Done! Pulled %s build items.", batchDone));
+        }
+
+        if (chosenSlot.page() != curPage) {
+            return guidanceForNavigation(
+                    pageInfo,
+                    chosenSlot.page(),
+                    header,
+                    Loc.trOr("wynnmestorage.guide.goto_page", "Go to page %s", chosenSlot.page()));
+        }
+
+        int room = computePlayerRoom(menu, chosenItem.template(), 1);
+        if (room <= 0) {
+            return new Guidance(
+                    true,
+                    true,
+                    -1,
+                    ActionHint.WARNING.badge(),
+                    ActionHint.WARNING.color(),
+                    header,
+                    Loc.trOr("wynnmestorage.guide.take.inv_full", "Inventory full! Took %s × %s", batchDone, chosenItem.name()));
+        }
+
+        return new Guidance(
+                false,
+                false,
+                chosenSlot.slotIndex(),
+                ActionHint.SHIFT_LEFT.badge(),
+                ActionHint.SHIFT_LEFT.color(),
+                header,
+                Loc.trOr(
+                        "wynnmestorage.builds.guide.take_batch_item",
+                        "Shift + LMB on %s to take into inventory",
+                        chosenItem.name()));
+    }
+
+    private Guidance evaluateDepositBatch(ChestMenu menu, BankIndex bankIndex, BankPageParser.PageInfo pageInfo) {
+        int curPage = pageInfo.currentPage();
+        List<BatchItem> stillNeeded = new ArrayList<>();
+        ItemStack carried = menu.getCarried();
+        for (BatchItem b : batchRemaining) {
+            int nowInv = countMatchingInFreeMainInv(menu, b.template());
+            boolean onCursor = !carried.isEmpty() && ItemStack.isSameItemSameComponents(carried, b.template());
+            if (!onCursor && nowInv < b.initialPlayerCount()) {
+                batchDone++;
+                continue;
+            }
+            if (!onCursor && nowInv <= 0) {
+                continue;
+            }
+            stillNeeded.add(b);
+        }
+        batchRemaining.clear();
+        batchRemaining.addAll(stillNeeded);
+
+        String header = Loc.trOr(
+                "wynnmestorage.builds.guide.deposit_batch_header",
+                "Stash old gear  |  Deposited: %s/%s",
+                batchDone,
+                batchTotal);
+
+        if (!carried.isEmpty()) {
+            Optional<BankIndex.TargetBankSlot> bankTarget =
+                    findBestDepositSlotOnCurrentPage(menu, carried, carried.getMaxStackSize());
+            if (bankTarget.isPresent()) {
+                return new Guidance(
+                        false,
+                        false,
+                        bankTarget.get().slotIndex(),
+                        ActionHint.LEFT_CLICK.badge(),
+                        ActionHint.SHIFT_LEFT.color(),
+                        header,
+                        Loc.trOr(
+                                "wynnmestorage.guide.deposit.place_bank",
+                                "Left-click the bank slot to deposit %s",
+                                carried.getCount()));
+            }
+            return new Guidance(
+                    false,
+                    true,
+                    -1,
+                    ActionHint.WARNING.badge(),
+                    ActionHint.WARNING.color(),
+                    header,
+                    Loc.trOr(
+                            "wynnmestorage.guide.deposit.page_full",
+                            "No space on this page — return stack to inventory (LMB) first"));
+        }
+
+        if (batchRemaining.isEmpty()) {
+            return new Guidance(
+                    true,
+                    false,
+                    -1,
+                    ActionHint.DONE.badge(),
+                    ActionHint.DONE.color(),
+                    header,
+                    Loc.trOr("wynnmestorage.builds.guide.deposit_batch_done", "Done! Stashed %s old items.", batchDone));
+        }
+
+        BatchItem next = batchRemaining.getFirst();
+        Optional<BankIndex.TargetBankSlot> targetOpt = bankIndex.findBestDepositSlot(next.template(), curPage);
+        if (targetOpt.isEmpty()) {
+            return new Guidance(
+                    true,
+                    true,
+                    -1,
+                    ActionHint.WARNING.badge(),
+                    ActionHint.WARNING.color(),
+                    header,
+                    Loc.trOr("wynnmestorage.guide.deposit.bank_full", "Storage full! Deposited %s × %s", batchDone, next.name()));
+        }
+        if (targetOpt.get().page() != curPage) {
+            return guidanceForNavigation(
+                    pageInfo,
+                    targetOpt.get().page(),
+                    header,
+                    Loc.trOr("wynnmestorage.guide.deposit.goto_page", "Go to page %s to deposit", targetOpt.get().page()));
+        }
+
+        int srcSlot = findFreeMainInvSourceSlot(menu, next.template());
+        if (srcSlot == -1) {
+            batchRemaining.removeFirst();
+            return evaluateDepositBatch(menu, bankIndex, pageInfo);
+        }
+        return new Guidance(
+                false,
+                false,
+                srcSlot,
+                ActionHint.LEFT_CLICK.badge(),
+                ActionHint.LEFT_CLICK.color(),
+                header,
+                Loc.trOr(
+                        "wynnmestorage.builds.guide.deposit_batch_item",
+                        "Left-click %s in inventory to stash into bank",
+                        next.name()));
+    }
+
+    private static int countMatchingInFreeMainInv(ChestMenu menu, ItemStack template) {
+        int total = 0;
+        int start = StorageType.PLAYER_INV_START + 5; // skip 54..57 accessories + 58 ingredient pouch
+        int end = Math.min(StorageType.PLAYER_INV_START + 27, menu.slots.size());
+        for (int s = start; s < end; s++) {
+            ItemStack st = menu.getSlot(s).getItem();
+            if (!st.isEmpty()
+                    && ItemStack.isSameItemSameComponents(st, template)
+                    && !ItemClassifier.classify(st).protectedUiItem()) {
+                total += st.getCount();
+            }
+        }
+        return total;
+    }
+
+    private static int findFreeMainInvSourceSlot(ChestMenu menu, ItemStack template) {
+        int start = StorageType.PLAYER_INV_START + 5;
+        int end = Math.min(StorageType.PLAYER_INV_START + 27, menu.slots.size());
+        for (int s = start; s < end; s++) {
+            ItemStack st = menu.getSlot(s).getItem();
+            if (!st.isEmpty()
+                    && ItemStack.isSameItemSameComponents(st, template)
+                    && !ItemClassifier.classify(st).protectedUiItem()) {
+                return s;
+            }
+        }
+        return -1;
     }
 
     public static Guidance guidanceForNavigation(

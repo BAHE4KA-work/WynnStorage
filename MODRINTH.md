@@ -38,6 +38,11 @@ Out of the box, the mod runs in **100% Wynncraft-compliant Safe Mode**: passive 
 - **Take X**, **Take All**, **Deposit X**, **Deposit All** with quick amount buttons (`1`, `16`, `64`, `Max`, `±1`, `±16`) and mouse shortcuts (`2×LMB`, `Shift+LMB`, `RMB`).
 - **Stack Compaction (`+N` freeable slots)**: finds incomplete stacks of identical items across your bank (e.g. `15 + 23 → 38`) and guides you through combining them to free up storage slots.
 
+#### Build Auto-Equip (Synchronized with Wynntils)
+- Dedicated **Builds** interface (`N` keybind, or buttons inside Bank, Inventory, and Wynntils's Build Loadouts screen) with **live two-way sync** to Wynntils `LoadoutService`.
+- Tracks all 9 build slots (Armor, Accessories, Weapon + customizable Hotbar slot `1–7`) with exact roll matching across your equipped gear, inventory, open bank, and Account/Character bank caches.
+- Pulls missing pieces from your bank in one batch, stashes old gear away, equips in SP-dependency order, and chains with Wynntils Skill Points / Full Build loading — using **Safe Manual Guided Mode** by default.
+
 #### Rule-Compliant Manual Guided Mode & Persistent Cache
 - **Persistent Local NBT Cache**: remembers visited pages between game sessions so you don't need to re-browse your bank every time.
 - **Step-by-Step Manual Guide (Default)**: highlights the exact slot, page arrow, or quick-jump hotbar key (`[1]`–`[9]`) for every action, auto-updates if you flip pages manually, auto-completes once finished, and cancels cleanly with `Esc`.
@@ -57,6 +62,7 @@ Out of the box, the mod runs in **100% Wynncraft-compliant Safe Mode**: passive 
 - **Fabric Loader** `0.20.1+`
 - **Fabric API** *(required)*
 - **Mod Menu** & **Cloth Config API** *(optional, for external settings menu)*
+- **Wynntils** *(optional, for live two-way Build Loadouts synchronization)*
 ```
 
 ---

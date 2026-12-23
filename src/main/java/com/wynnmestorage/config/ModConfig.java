@@ -35,6 +35,7 @@ public final class ModConfig {
     public boolean groupIdenticalItems = true;
     public SortMode sortMode = SortMode.COUNT;
     public boolean sortDescending = true;
+    public int buildWeaponHotbarSlot = 0; // 0..6 (hotbar slots 1..7; 7=Compass, 8=Content Book)
 
     // Persistent MMB-pinned item keys (always sorted to the top, orthogonal to filtering)
     public Set<String> pinnedItems = new LinkedHashSet<>();
@@ -106,6 +107,7 @@ public final class ModConfig {
     public void sanitize() {
         scanClickDelayMs = Math.clamp(scanClickDelayMs, 60, 1000);
         actionClickDelayMs = Math.clamp(actionClickDelayMs, 50, 800);
+        buildWeaponHotbarSlot = Math.clamp(buildWeaponHotbarSlot, 0, 6);
         if (sortMode == null) {
             sortMode = SortMode.COUNT;
         }

@@ -124,6 +124,7 @@ public final class WynnMeStorageScreen extends Screen implements MenuAccess<Ches
     private WynnIconButton syncStopBtn;
     private WynnIconButton compactBtn;
     private WynnIconButton quickStashBtn;
+    private WynnIconButton buildsBtn;
     private WynnIconButton vanillaBtn;
     private WynnIconButton settingsBtn;
 
@@ -250,11 +251,12 @@ public final class WynnMeStorageScreen extends Screen implements MenuAccess<Ches
         int syncBtnW = 54;
         int compactBtnW = 46;
         int stashBtnW = 22;
+        int buildsBtnW = 22;
         int vanillaBtnW = 22;
         int gearBtnW = externalSettings ? 0 : 20;
         int clearBtnW = 16;
-        int rightGroupW = clearBtnW + 2 + viewBtnW + 2 + syncBtnW + 2 + compactBtnW + 2 + stashBtnW + 2 + vanillaBtnW
-                + (externalSettings ? 0 : 2 + gearBtnW);
+        int rightGroupW = clearBtnW + 2 + viewBtnW + 2 + syncBtnW + 2 + compactBtnW + 2 + stashBtnW + 2 + buildsBtnW
+                + 2 + vanillaBtnW + (externalSettings ? 0 : 2 + gearBtnW);
         int searchW = Math.max(76, panelW - pad * 2 - bankBtnW - 4 - rightGroupW - 2);
 
         int cx = panelX + pad;
@@ -371,6 +373,18 @@ public final class WynnMeStorageScreen extends Screen implements MenuAccess<Ches
                 b -> BankSessionManager.get().requestQuickStash(),
                 Tooltip.create(Loc.comp("wynnmestorage.ui.tooltip.quick_stash"))));
         cx += stashBtnW + 2;
+
+        buildsBtn = addRenderableWidget(new WynnIconButton(
+                cx,
+                topY,
+                buildsBtnW,
+                topH,
+                Component.empty(),
+                IconKind.BUILDS,
+                ItemStack.EMPTY,
+                b -> BankSessionManager.get().openBuildsFromBank(null),
+                Tooltip.create(Loc.comp("wynnmestorage.builds.tip.open_from_bank"))));
+        cx += buildsBtnW + 2;
 
         vanillaBtn = addRenderableWidget(new WynnIconButton(
                 cx,

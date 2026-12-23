@@ -28,7 +28,8 @@ public final class WynnIconButton extends Button {
         TAKE_X,
         TAKE_ALL,
         DEPOSIT_X,
-        DEPOSIT_ALL
+        DEPOSIT_ALL,
+        BUILDS
     }
 
     private IconKind iconKind;
@@ -215,6 +216,16 @@ public final class WynnIconButton extends Button {
                 g.fill(x + 4, y + 5, x + 5, y + 6, gold);
                 g.horizontalLine(x + 3, x + 5, y + 6, gold);
                 g.horizontalLine(x + 2, x + 6, y + 7, gold);
+            }
+            case BUILDS -> {
+                // Crisp heraldic shield / armor chestplate emblem
+                g.horizontalLine(x + 1, x + 7, y + 1, gold);
+                g.fill(x + 1, y + 2, x + 8, y + 5, gold);
+                g.fill(x + 2, y + 5, x + 7, y + 7, gold);
+                g.fill(x + 3, y + 7, x + 6, y + 8, gold);
+                g.fill(x + 4, y + 8, x + 5, y + 9, gold);
+                g.verticalLine(x + 4, y + 2, y + 6, 0xFF3A2414);
+                g.horizontalLine(x + 2, x + 6, y + 3, 0xFF3A2414);
             }
             default -> {}
         }

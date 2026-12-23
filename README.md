@@ -28,6 +28,13 @@ Out of the box, the mod runs in **100% Wynncraft-compliant Safe Mode**: passive 
 - **Persistent Disk Caching**
   - Saves scanned pages to compressed local NBT files (`config/wynnmestorage/cache_account_bank.nbt` and `cache_character_bank.nbt`) so your entire bank stays searchable across restarts without re-flipping pages.
 
+- **Dedicated Build Auto-Equip Interface (Synchronized with Wynntils)**
+  - Press **`N`** (configurable in Controls), click the **Builds** button in the ME Bank toolbar, Vanilla Bank, Player Inventory, or inside **Wynntils's Build Loadouts** screen to open the Wynncraft-themed **Build Auto-Equip** interface.
+  - **Live Two-Way Wynntils Sync**: reads and writes directly to Wynntils 5.x `LoadoutService` (with automatic disk JSON fallback), preserving exact Wynntils Base64 roll encodings (distinguishing duplicate items like 2× identical rings), skill points, ability tree, aspects, tomes, and favorites.
+  - **9-Slot Live Availability Tracker**: shows Helmet, Chestplate, Leggings, Boots, Ring 1, Ring 2, Bracelet, Necklace, and Weapon (with configurable Hotbar slot `1–7`), reporting whether each piece is **Equipped**, **In Inventory**, **In Open Bank (page X)**, **Cached in Account/Character Bank (page X)**, or **Missing**, with full item tooltips (even for missing items via Wynntils decoding).
+  - **Smart Equip, Bank Pull & Old-Gear Stashing**: equips build pieces in Skill-Point-dependency order (SP-granting items first), pulls missing pieces from the open bank in one batch, stashes replaced armor/accessories back into the bank, and optionally chains with Wynntils's Skill Points / Full Build loader.
+  - **100% Safe Guided Mode by Default**: opens your Inventory or Bank screen with step-by-step slot highlights and `Esc` cancel; optional Auto Mode runs randomized human-like clicks only when explicitly unlocked via settings + 3-second confirmation.
+
 - **Rule-Compliant Manual Guided Mode (Default)**
   - Never sends automated container clicks in default settings.
   - For any multi-page **Take**, **Deposit**, **Compact**, or **Page Sync** action, switches to the live bank screen, highlights the exact next slot/arrow/hotbar quick-jump key (`[1]`–`[9]`), automatically adapts if you change pages, auto-completes when finished, and lets you press `Esc` anytime to cancel without closing the bank.
@@ -51,6 +58,7 @@ Out of the box, the mod runs in **100% Wynncraft-compliant Safe Mode**: passive 
 | `RMB` on item | Take 1 (bank) / Deposit 1 (inventory) |
 | `RMB` on filter chip | Reset category / rarity / star / page filter, or flip sort direction |
 | `Esc` (during guide) | Cancel active manual guide without closing the bank |
+| `N` (default keybind) | Open the Wynntils-synced Build Auto-Equip interface |
 | `@mythic` / `@rare` / `@ingred` | Filter by rarity or category in search |
 | `$lv>90` / `$lv<=50` | Filter by Combat Level or Crafting Level |
 | `$prof:jeweling` | Filter ingredients by crafting profession |
@@ -69,7 +77,7 @@ Optional automation toggles exist in settings solely for private/offline/non-res
 - **Minecraft**: `26.4`
 - **Mod Loader**: Fabric Loader `>= 0.20.1`
 - **Required Dependency**: [Fabric API](https://modrinth.com/mod/fabric-api)
-- **Optional Integrations**: [Mod Menu](https://modrinth.com/mod/modmenu) + [Cloth Config API](https://modrinth.com/mod/cloth-config)
+- **Optional Integrations**: [Mod Menu](https://modrinth.com/mod/modmenu) + [Cloth Config API](https://modrinth.com/mod/cloth-config), [Wynntils](https://modrinth.com/mod/wynntils) (live two-way Build Loadouts sync)
 - **Environment**: Client-side only
 
 ## Building from Source

@@ -13,9 +13,11 @@ import com.wynnmestorage.storage.BankCacheStorage;
 import com.wynnmestorage.transfer.CompactionPlanner;
 import com.wynnmestorage.transfer.TransferStepPlanner;
 import com.wynnmestorage.transfer.TransferStepPlanner.ClickAction;
+import com.wynnmestorage.ui.BuildEquipScreen;
 import com.wynnmestorage.ui.WynnMeStorageScreen;
 import com.wynnmestorage.util.Loc;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.List;
@@ -64,6 +66,7 @@ public final class BankSessionManager {
         final String displayName;
         final int requested; // Integer.MAX_VALUE for "All"
         final int preferredPlayerSlot; // -1 if any matching player slot
+        final boolean freeMainInvOnly; // true for build gear stashing (skip slots 54..58)
         int remaining;
         int transferred;
         int pendingChunkExpected;
@@ -73,12 +76,22 @@ public final class BankSessionManager {
         long sequenceFinishedAtMs;
 
         TransferJob(TransferMode mode, ItemStack template, int requested, int preferredPlayerSlot) {
+            this(mode, template, requested, preferredPlayerSlot, false);
+        }
+
+        TransferJob(
+                TransferMode mode,
+                ItemStack template,
+                int requested,
+                int preferredPlayerSlot,
+                boolean freeMainInvOnly) {
             this.mode = mode;
             this.template = template.copyWithCount(1);
             this.displayName = ItemClassifier.classify(template).plainName();
             this.requested = requested;
             this.remaining = requested;
             this.preferredPlayerSlot = preferredPlayerSlot;
+            this.freeMainInvOnly = freeMainInvOnly;
         }
 
         boolean isAll() {
@@ -137,6 +150,12 @@ public final class BankSessionManager {
 
     // Transfer & compaction execution state
     private TransferJob activeJob;
+    private final Deque<TransferJob> queuedBatchJobs = new ArrayDeque<>();
+    private Runnable batchCompleteCallback = null;
+    private int batchTotalCount = 0;
+    private int batchCompletedCount = 0;
+    private boolean returnToBuildsAfterGuide = false;
+    private String guidedReturnBuildName = null;
     private CompactionJob activeCompaction;
     private final Deque<ClickAction> pendingClicks = new ArrayDeque<>();
     private long stateActionStartedAtMs = 0L;
@@ -268,7 +287,8 @@ public final class BankSessionManager {
         }
 
         // Opening any unrelated screen (or null) ends our session tracking if container was closed
-        if (incoming == null || !(incoming instanceof WynnMeStorageScreen)) {
+        if (incoming == null
+                || (!(incoming instanceof WynnMeStorageScreen) && !(incoming instanceof BuildEquipScreen))) {
             Minecraft mc = Minecraft.getInstance();
             if (mc.player == null || activeMenu == null || mc.player.containerMenu != activeMenu) {
                 resetSession();
@@ -288,6 +308,12 @@ public final class BankSessionManager {
         this.sessionOpenedAtMs = System.currentTimeMillis();
         this.pendingClicks.clear();
         this.activeJob = null;
+        this.queuedBatchJobs.clear();
+        this.batchCompleteCallback = null;
+        this.batchTotalCount = 0;
+        this.batchCompletedCount = 0;
+        this.returnToBuildsAfterGuide = false;
+        this.guidedReturnBuildName = null;
         this.activeCompaction = null;
         this.awaitingPageChange = false;
         this.pendingSetSlotSettle = false;
@@ -400,6 +426,148 @@ public final class BankSessionManager {
         }
     }
 
+    /**
+     * Opens the dedicated Build Auto-Equip screen while keeping the active Bank container session open.
+     */
+    public void openBuildsFromBank(String preselectedBuildName) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!isSessionActive() || mc.player == null) {
+            mc.gui.setScreen(new BuildEquipScreen(null, preselectedBuildName));
+            return;
+        }
+        saveCacheNowIfDirty();
+        switchingUiView = true;
+        try {
+            mc.gui.setScreen(new BuildEquipScreen(null, preselectedBuildName, true));
+        } finally {
+            switchingUiView = false;
+        }
+    }
+
+    /**
+     * Returns from BuildEquipScreen back to WynnMeStorageScreen without closing the open Bank container.
+     */
+    public void returnToMeFromBuilds() {
+        Minecraft mc = Minecraft.getInstance();
+        if (!isSessionActive() || mc.player == null) {
+            mc.gui.setScreen(null);
+            return;
+        }
+        preferVanillaForCurrentContainer = false;
+        switchingUiView = true;
+        try {
+            mc.gui.setScreen(new WynnMeStorageScreen(
+                    activeMenu, mc.player.getInventory(), originalTitle, storageType));
+        } finally {
+            switchingUiView = false;
+        }
+    }
+
+    /**
+     * Withdraws a batch of build gear items (1 each) from the currently open Bank into player inventory.
+     * Respects safe Guided Mode by default and executes sequentially in Auto Mode.
+     */
+    public void requestTakeBatch(List<ItemStack> templates, String returnBuildName, Runnable onAutoComplete) {
+        if (!isSessionActive() || templates == null || templates.isEmpty()) {
+            return;
+        }
+        List<ItemStack> clean = new ArrayList<>();
+        for (ItemStack s : templates) {
+            if (s != null && !s.isEmpty()) {
+                clean.add(s.copyWithCount(1));
+            }
+        }
+        if (clean.isEmpty()) {
+            return;
+        }
+        if (ModConfig.get().manualGuidedMode) {
+            guidedCompletedAtMs = 0L;
+            returnToBuildsAfterGuide = true;
+            guidedReturnBuildName = returnBuildName;
+            guidedController.startTakeBatch(clean, activeMenu);
+            switchToVanillaScreen(false);
+            return;
+        }
+        if (isBusy()) {
+            setStatus(Loc.trOr("wynnmestorage.status.busy_wait_stop", "Wait for current operation to finish or click Stop"), true);
+            return;
+        }
+        if (!ensureEmptyCursor()) {
+            return;
+        }
+        this.queuedBatchJobs.clear();
+        for (ItemStack item : clean) {
+            this.queuedBatchJobs.addLast(new TransferJob(TransferMode.TAKE, item, 1, -1, false));
+        }
+        this.batchTotalCount = clean.size();
+        this.batchCompletedCount = 0;
+        this.batchCompleteCallback = onAutoComplete;
+        this.activeJob = this.queuedBatchJobs.pollFirst();
+        this.pendingClicks.clear();
+        this.awaitingPageChange = false;
+        this.navRetries = 0;
+        this.state = State.EXECUTING_TRANSFER;
+        setStatus(
+                Loc.trOr(
+                        "wynnmestorage.builds.status.bank_pulling",
+                        "Pulling build gear from bank (1/%s): %s...",
+                        batchTotalCount,
+                        activeJob.displayName),
+                false);
+    }
+
+    /**
+     * Stashes a batch of replaced gear items from free main inventory (slots 59..80) back into the open Bank.
+     */
+    public void requestDepositBatch(List<ItemStack> templates, String returnBuildName, Runnable onAutoComplete) {
+        if (!isSessionActive() || templates == null || templates.isEmpty()) {
+            return;
+        }
+        List<ItemStack> clean = new ArrayList<>();
+        for (ItemStack s : templates) {
+            if (s != null && !s.isEmpty() && !ItemClassifier.classify(s).protectedUiItem()) {
+                clean.add(s.copyWithCount(1));
+            }
+        }
+        if (clean.isEmpty()) {
+            return;
+        }
+        if (ModConfig.get().manualGuidedMode) {
+            guidedCompletedAtMs = 0L;
+            returnToBuildsAfterGuide = true;
+            guidedReturnBuildName = returnBuildName;
+            guidedController.startDepositBatch(clean, activeMenu);
+            switchToVanillaScreen(false);
+            return;
+        }
+        if (isBusy()) {
+            setStatus(Loc.trOr("wynnmestorage.status.busy_wait_stop", "Wait for current operation to finish or click Stop"), true);
+            return;
+        }
+        if (!ensureEmptyCursor()) {
+            return;
+        }
+        this.queuedBatchJobs.clear();
+        for (ItemStack item : clean) {
+            this.queuedBatchJobs.addLast(new TransferJob(TransferMode.DEPOSIT, item, 1, -1, true));
+        }
+        this.batchTotalCount = clean.size();
+        this.batchCompletedCount = 0;
+        this.batchCompleteCallback = onAutoComplete;
+        this.activeJob = this.queuedBatchJobs.pollFirst();
+        this.pendingClicks.clear();
+        this.awaitingPageChange = false;
+        this.navRetries = 0;
+        this.state = State.EXECUTING_TRANSFER;
+        setStatus(
+                Loc.trOr(
+                        "wynnmestorage.builds.status.bank_stashing",
+                        "Stashing old gear into bank (1/%s): %s...",
+                        batchTotalCount,
+                        activeJob.displayName),
+                false);
+    }
+
     public void requestResync() {
         if (!isSessionActive()) {
             return;
@@ -443,6 +611,10 @@ public final class BankSessionManager {
         boolean hadBuffer = activeCompaction != null && activeCompaction.activeBufferSlot != -1;
         this.pendingClicks.clear();
         this.activeJob = null;
+        this.queuedBatchJobs.clear();
+        this.batchCompleteCallback = null;
+        this.batchTotalCount = 0;
+        this.batchCompletedCount = 0;
         this.activeCompaction = null;
         this.awaitingPageChange = false;
         this.pendingSetSlotSettle = false;
@@ -702,6 +874,12 @@ public final class BankSessionManager {
         this.storageType = null;
         this.state = State.IDLE;
         this.activeJob = null;
+        this.queuedBatchJobs.clear();
+        this.batchCompleteCallback = null;
+        this.batchTotalCount = 0;
+        this.batchCompletedCount = 0;
+        this.returnToBuildsAfterGuide = false;
+        this.guidedReturnBuildName = null;
         this.activeCompaction = null;
         this.pendingClicks.clear();
         this.awaitingPageChange = false;
@@ -769,11 +947,19 @@ public final class BankSessionManager {
                 } else if (now - guidedCompletedAtMs >= 450L) {
                     String doneMsg = g.instructionText();
                     boolean warn = g.isWarning();
+                    boolean goBuilds = returnToBuildsAfterGuide;
+                    String buildName = guidedReturnBuildName;
+                    returnToBuildsAfterGuide = false;
+                    guidedReturnBuildName = null;
                     guidedCompletedAtMs = 0L;
                     guidedController.cancel();
                     GuidedOverlayRenderer.resetCursorState();
                     setStatus(doneMsg, warn);
-                    switchToMeScreen(cs);
+                    if (goBuilds) {
+                        openBuildsFromBank(buildName);
+                    } else {
+                        switchToMeScreen(cs);
+                    }
                     return;
                 }
             } else {
@@ -1134,7 +1320,8 @@ public final class BankSessionManager {
     }
 
     private void planNextDepositChunk(Minecraft mc, long now) {
-        int playerSlot = findBestPlayerSourceSlot(activeJob.template, activeJob.preferredPlayerSlot);
+        int playerSlot = findBestPlayerSourceSlot(
+                activeJob.template, activeJob.preferredPlayerSlot, activeJob.freeMainInvOnly);
         if (playerSlot == -1) {
             String msg = activeJob.transferred > 0
                     ? Loc.trOr(
@@ -1234,10 +1421,46 @@ public final class BankSessionManager {
 
     private void finishTransferJob(String message, boolean error) {
         this.pendingClicks.clear();
+        TransferJob finished = this.activeJob;
         this.activeJob = null;
         this.awaitingPageChange = false;
+
+        if (!queuedBatchJobs.isEmpty() && (!error || (finished != null && finished.transferred == 0))) {
+            batchCompletedCount++;
+            this.activeJob = queuedBatchJobs.pollFirst();
+            this.navRetries = 0;
+            this.state = State.EXECUTING_TRANSFER;
+            int stepNum = Math.min(batchTotalCount, batchCompletedCount + 1);
+            String msgKey = activeJob.mode == TransferMode.TAKE
+                    ? "wynnmestorage.builds.status.bank_pulling"
+                    : "wynnmestorage.builds.status.bank_stashing";
+            String fallback = activeJob.mode == TransferMode.TAKE
+                    ? "Pulling build gear from bank (%s/%s): %s..."
+                    : "Stashing old gear into bank (%s/%s): %s...";
+            setStatus(Loc.trOr(msgKey, fallback, stepNum, batchTotalCount, activeJob.displayName), false);
+            return;
+        }
+
+        boolean wasBatch = batchTotalCount > 0;
+        int totalDone = batchCompletedCount + (error ? 0 : 1);
+        int totalPlanned = batchTotalCount;
+        Runnable cb = batchCompleteCallback;
+        queuedBatchJobs.clear();
+        batchCompleteCallback = null;
+        batchTotalCount = 0;
+        batchCompletedCount = 0;
+
         this.state = State.IDLE;
-        setStatus(message, error);
+        if (wasBatch && !error) {
+            setStatus(
+                    Loc.trOr("wynnmestorage.builds.status.bank_batch_done", "Bank batch finished (%s/%s)", totalDone, totalPlanned),
+                    false);
+        } else {
+            setStatus(message, error);
+        }
+        if (cb != null) {
+            cb.run();
+        }
     }
 
     private void finishCompactionJob(String message, boolean error) {
@@ -1632,9 +1855,12 @@ public final class BankSessionManager {
         return total;
     }
 
-    private int findBestPlayerSourceSlot(ItemStack template, int preferredSlot) {
-        int end = Math.min(StorageType.PLAYER_INV_END, activeMenu.slots.size());
-        if (preferredSlot >= StorageType.PLAYER_INV_START && preferredSlot < end) {
+    private int findBestPlayerSourceSlot(ItemStack template, int preferredSlot, boolean freeMainInvOnly) {
+        int start = freeMainInvOnly ? StorageType.PLAYER_INV_START + 5 : StorageType.PLAYER_INV_START;
+        int end = freeMainInvOnly
+                ? Math.min(StorageType.PLAYER_INV_START + 27, activeMenu.slots.size())
+                : Math.min(StorageType.PLAYER_INV_END, activeMenu.slots.size());
+        if (preferredSlot >= start && preferredSlot < end) {
             ItemStack pref = activeMenu.getSlot(preferredSlot).getItem();
             if (!pref.isEmpty()
                     && ItemStack.isSameItemSameComponents(pref, template)
@@ -1644,7 +1870,7 @@ public final class BankSessionManager {
         }
         int bestSlot = -1;
         int bestCount = Integer.MAX_VALUE;
-        for (int slot = StorageType.PLAYER_INV_START; slot < end; slot++) {
+        for (int slot = start; slot < end; slot++) {
             ItemStack stack = activeMenu.getSlot(slot).getItem();
             if (!stack.isEmpty()
                     && ItemStack.isSameItemSameComponents(stack, template)
