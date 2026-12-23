@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "id": "wynnmestorage",
+  "version": "${version}",
+  "name": "Wynn ME Storage",
+  "description": "Client-side Wynncraft AE2/ME-style Account & Character Bank interface with persistent disk caching, smart Wynncraft filters & search, MMB item pinning, stack compaction, and a server-rule-compliant step-by-step manual guide.",
+  "authors": [
+    "BAHE4KA1"
+  ],
+  "contact": {
+    "homepage": "https://github.com/BAHE4KA-work/WynnStorage",
+    "sources": "https://github.com/BAHE4KA-work/WynnStorage",
+    "issues": "https://github.com/BAHE4KA-work/WynnStorage/issues"
+  },
+  "license": "MIT",
+  "icon": "assets/wynnmestorage/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.wynnmestorage.WynnMeStorageClient"
+    ],
+    "modmenu": [
+      "com.wynnmestorage.compat.ModMenuIntegration"
+    ]
+  },
+  "mixins": [
+    "wynnmestorage.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.4",
+    "java": ">=25",
+    "fabric-api": "*"
+  },
+  "suggests": {
+    "modmenu": "*",
+    "cloth-config": "*"
+  }
+}
