@@ -3,6 +3,8 @@ package com.wynnmestorage;
 import com.wynnmestorage.bank.StorageType;
 import com.wynnmestorage.config.ModConfig;
 import com.wynnmestorage.guided.GuidedOverlayRenderer;
+import com.wynnmestorage.market.PassiveMarketPriceRecorder;
+import com.wynnmestorage.market.WynnTradeCache;
 import com.wynnmestorage.session.BankSessionManager;
 import com.wynnmestorage.util.Loc;
 import net.fabricmc.api.ClientModInitializer;
@@ -34,13 +36,17 @@ public final class WynnMeStorageClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         ModConfig.get();
+        WynnTradeCache.get().ensureLoaded(false);
 
-        // Drive deferred screens, cache persistence, guided auto-completion & state machine every client tick
+        // Drive deferred screens, cache persistence, guided auto-completion, passive TM pricing & state machine every client tick
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (pendingNextTickScreen != null) {
                 Screen toOpen = pendingNextTickScreen;
                 pendingNextTickScreen = null;
                 client.gui.setScreen(toOpen);
+            }
+            if (client.gui.screen() instanceof ContainerScreen cs) {
+                PassiveMarketPriceRecorder.onClientTickScreen(cs);
             }
             BankSessionManager.get().onClientTick(client);
         });

@@ -3,6 +3,7 @@ package com.wynnmestorage.compat;
 import com.wynnmestorage.WynnMeStorageClient;
 import com.wynnmestorage.config.ConfigDraft;
 import com.wynnmestorage.config.ModConfig;
+import com.wynnmestorage.market.WynnTradeCache;
 import com.wynnmestorage.ui.RiskWarningScreen;
 import com.wynnmestorage.util.Loc;
 import me.shedaniel.clothconfig2.api.ConfigBuilder;
@@ -72,6 +73,14 @@ public final class ClothConfigScreenFactory {
                 .setSaveConsumer(val -> draft.groupIdenticalItems = val)
                 .build());
 
+        general.addEntry(entries.startStrField(
+                        Loc.comp("wynnmestorage.config.wynntrade_dir"),
+                        draft.wynnTradeCacheDir)
+                .setDefaultValue("")
+                .setTooltip(Loc.comp("wynnmestorage.config.wynntrade_dir.tip", WynnTradeCache.DEFAULT_WYNNTRADE_DIR))
+                .setSaveConsumer(val -> draft.wynnTradeCacheDir = val == null ? "" : val.trim())
+                .build());
+
         // Category 2: Restricted settings (default OFF; enabling any triggers 3s warning on Save & Quit)
         ConfigCategory restricted = builder.getOrCreateCategory(
                 Loc.comp("wynnmestorage.config.cat.restricted").withStyle(ChatFormatting.RED));
@@ -127,6 +136,7 @@ public final class ClothConfigScreenFactory {
                 // Save safe edits immediately, defer restricted edits until 3-second warning is confirmed!
                 draft.applySafeOnlyTo(cfg);
                 cfg.save();
+                WynnTradeCache.get().ensureLoaded(true);
                 WynnMeStorageClient.scheduleScreenNextTick(new RiskWarningScreen(
                         parent,
                         () -> {
@@ -137,6 +147,7 @@ public final class ClothConfigScreenFactory {
             } else {
                 draft.applyAllTo(cfg);
                 cfg.save();
+                WynnTradeCache.get().ensureLoaded(true);
             }
         });
 

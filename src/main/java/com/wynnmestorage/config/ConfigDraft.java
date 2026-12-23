@@ -18,6 +18,7 @@ public final class ConfigDraft {
     public boolean searchLore;
     public boolean listViewMode;
     public boolean groupIdenticalItems;
+    public String wynnTradeCacheDir;
 
     // Restricted / server-rule-sensitive editable fields
     public boolean autoClicks; // inverse of ModConfig.manualGuidedMode
@@ -36,6 +37,7 @@ public final class ConfigDraft {
         this.searchLore = cfg.searchLore;
         this.listViewMode = cfg.listViewMode;
         this.groupIdenticalItems = cfg.groupIdenticalItems;
+        this.wynnTradeCacheDir = cfg.wynnTradeCacheDir == null ? "" : cfg.wynnTradeCacheDir;
 
         this.autoClicks = !cfg.manualGuidedMode;
         this.guidedAutoMoveCursor = cfg.guidedAutoMoveCursor;
@@ -95,5 +97,6 @@ public final class ConfigDraft {
         cfg.searchLore = searchLore;
         cfg.listViewMode = listViewMode;
         cfg.groupIdenticalItems = groupIdenticalItems;
+        cfg.wynnTradeCacheDir = wynnTradeCacheDir == null ? "" : wynnTradeCacheDir.trim();
     }
 }

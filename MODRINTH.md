@@ -15,7 +15,7 @@ This file contains:
 ## 2. Ready-to-Paste Modrinth Project Body
 
 ```markdown
-**Wynn ME Storage** is a client-side **Fabric** quality-of-life mod for **Wynncraft** that turns your multi-page **Account Bank** and **Character Bank** into a unified **AE2 / ME-terminal-style** storage screen styled to match Wynncraft's UI.
+**Wynn Storage** is a client-side **Fabric** quality-of-life mod for **Wynncraft** that turns your multi-page **Account Bank** and **Character Bank** into a unified **AE2 / ME-terminal-style** storage screen styled to match Wynncraft's UI.
 
 Out of the box, the mod runs in **100% Wynncraft-compliant Safe Mode**: passive local caching of visited pages plus a step-by-step **Manual Guided Mode** with visual slot highlights and zero automated clicks.
 
@@ -30,8 +30,8 @@ Out of the box, the mod runs in **100% Wynncraft-compliant Safe Mode**: passive 
 
 #### Smart Wynncraft 2.1+ Filters, Search & Pinning
 - **10 Icon Category Tabs**: `All`, `Weapons`, `Armor`, `Accessories`, `Ingredients`, `Materials`, `Consumables`, `Powders`, `Emeralds`, `Misc`.
-- **Filter & Sort Chips with Icons**: filter by **Rarity**, **Tier Stars (`1★+`–`3★+`)**, **Bank Page**, and sort ascending/descending by **Count**, **Name**, **Rarity**, **Level** (including **Crafting Level** for ingredients), or **Page**.
-- **Power Search**: search names & item lore, plus shorthand filters like `@mythic`, `@legendary`, `$lv>90`, `p:3`, and `t:3`.
+- **Filter & Sort Chips + Extended Filters Modal**: filter by **Rarity**, **Tier Stars (`1★+`–`3★+`)**, **Bank Page**, **Level Range**, **8 Ingredient Crafting Professions**, **Multi-Stat Rules** (existing gear stats + ingredient resulting craft stats/durability/effectiveness with a bank stat picker), and **Market Price** (`E/EB/LE/STX` from local WynnTrade cache or passive Trade Market prices). Sort ascending/descending by **Count**, **Name**, **Rarity**, **Level** (including **Crafting Level**), **Price**, or **Page**.
+- **Power Search**: search names & item lore, plus shorthand filters like `@mythic`, `$lv>90`, `$prof:jeweling`, `$price>=1le`, `$stat:walk_speed>=15`, `p:3`, and `t:3`.
 - **Middle-Click Pinning (`MMB`)**: pin frequently used items to the top of the list across all sort modes without bypassing filters.
 
 #### Transfers & Whole-Bank Stack Compaction

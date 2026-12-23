@@ -7,6 +7,7 @@ public enum SortMode {
     NAME("wynnmestorage.sort.name", "Name"),
     RARITY("wynnmestorage.sort.rarity", "Rarity"),
     LEVEL("wynnmestorage.sort.level", "Level"),
+    PRICE("wynnmestorage.sort.price", "Price"),
     PAGE("wynnmestorage.sort.page", "Page");
 
     private final String translationKey;

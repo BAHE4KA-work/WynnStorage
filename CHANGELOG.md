@@ -6,7 +6,9 @@ All notable changes to **Wynn ME Storage** are documented in this file.
 
 ### Added
 - **Unified AE2/ME-style Bank Interface** for Wynncraft's **Account Bank** and **Character Bank**, styled in Wynncraft's warm walnut-wood, brass-gold, and emerald theme with Tile Grid and List views.
-- **Wynncraft 2.1+ Classification & Icon Filters**: 10 icon-labeled category tabs, rarity/tier-star/page/merge/sort chips with icons and tooltips, `Combat Level` + `Crafting Level` sorting, lore search, and query syntax (`@mythic`, `$lv>90`, `p:3`, `t:3`).
+- **Wynncraft 2.1+ Classification, Extended Filters & WynnTrade Market Cache**:
+  - 10 icon-labeled category tabs, rarity/tier-star/page/merge/sort chips with icons and tooltips, `Combat Level` + `Crafting Level` + `Market Price` sorting, lore search, and query syntax (`@mythic`, `$lv>90`, `$prof:jeweling`, `$price>=1le`, `$stat:walk_speed>=15`, `p:3`, `t:3`).
+  - Dedicated **Advanced Filters** modal for **Level range**, **8 Ingredient Crafting Professions**, **Multi-Stat rules** (`AND`/`OR` across existing gear stats & ingredient resulting crafting stats/modifiers with live bank stat picker), and **Market Price range** (`E/EB/LE/STX`, per-unit or stack) loaded from local `WynnTrade` caches (`item_catalog_cache.json`, `client_price_baseline.json`, exported listings) and passive Trade Market price recording.
 - **Middle-Click Item Pinning (`MMB`)**: pin items to the top of the storage view regardless of sort order while preserving active filter behavior.
 - **Take X / Take All / Deposit X / Deposit All & Whole-Bank Stack Compaction**: merge partial stacks across single or multiple pages to reclaim bank slots.
 - **Persistent Disk Cache**: automatically saves visited bank pages to compressed local NBT cache files across sessions.

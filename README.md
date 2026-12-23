@@ -14,8 +14,10 @@ Out of the box, the mod runs in **100% Wynncraft-compliant Safe Mode**: passive 
 
 - **Wynncraft 2.1+ Filters, Search & Sorting**
   - **10 Icon-Labeled Category Tabs**: `All`, `Weapons`, `Armor`, `Accessories`, `Ingredients`, `Materials`, `Consumables`, `Powders`, `Emeralds`, `Misc` (parsed using Wynncraft 2.1+ emblem glyphs, colors, and lore signatures).
-  - **Icon Filter Chips**: filter by **Rarity** (`Mythic` → `Normal`), **Tier Stars** (`1★+` / `2★+` / `3★+`), **Bank Page**, and toggle **Stack Grouping**.
-  - **Smart Sorting**: sort ascending or descending by **Count**, **Name**, **Rarity**, **Level** (recognizes both `Combat Level` and `Crafting Level` for ingredients), or **Page**.
+  - **Icon Filter Chips & Extended Filters Modal**:
+    - Quick bar filters for **Rarity** (`Mythic` → `Normal`), **Tier Stars** (`1★+` / `2★+` / `3★+`), **Bank Page**, and **Stack Grouping**.
+    - **Advanced Filters (`Filters` button)**: filter by **Level Range** (Combat & Crafting Level + presets), **Ingredient Crafting Professions** (all 8 crafting professions), **Multi-Stat Rules** (`AND`/`OR` logic across both existing gear stats and ingredient resulting craft stats/durability/duration/charges/effectiveness, with a live bank stat dropdown picker), and **Market Price Range** (`E / EB / LE / STX`, per-unit or total stack) powered by a local **WynnTrade** cache (`item_catalog_cache.json` + `client_price_baseline.json` / exported listings) plus passive local Trade Market price observation.
+  - **Smart Sorting**: sort ascending or descending by **Count**, **Name**, **Rarity**, **Level** (recognizes both `Combat Level` and `Crafting Level`), **Market Price**, or **Page**.
   - **Middle-Click Pinning (`MMB`)**: pin favorite items to the top of the list across all sort modes (orthogonal to filters — pinned items still respect active filters).
   - **Power Search**: supports plain name/lore search plus `@mythic`, `@legendary`, `@ingred`, `$lv>90`, `$lv>=100`, `p:3`, `t:3`, and `~lore` queries.
 
@@ -51,6 +53,9 @@ Out of the box, the mod runs in **100% Wynncraft-compliant Safe Mode**: passive 
 | `Esc` (during guide) | Cancel active manual guide without closing the bank |
 | `@mythic` / `@rare` / `@ingred` | Filter by rarity or category in search |
 | `$lv>90` / `$lv<=50` | Filter by Combat Level or Crafting Level |
+| `$prof:jeweling` | Filter ingredients by crafting profession |
+| `$price>=1le` / `$price:1eb-1le` | Filter by cached market price (`E / EB / LE / STX`) |
+| `$stat:walk_speed>=15` / `$stat:durability>=-50` | Filter by item stats or ingredient resulting craft stats |
 | `p:3` / `t:3` | Filter by bank page (`p:`) or ingredient/material star tier (`t:`) |
 
 ## Wynncraft Server Rules & Safe Mode

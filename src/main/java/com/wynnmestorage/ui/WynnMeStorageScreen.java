@@ -4,12 +4,16 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.wynnmestorage.bank.StorageType;
 import com.wynnmestorage.config.ConfigDraft;
 import com.wynnmestorage.config.ModConfig;
+import com.wynnmestorage.market.WynnCurrency;
+import com.wynnmestorage.market.WynnTradeCache;
+import com.wynnmestorage.model.AdvancedFilterState;
 import com.wynnmestorage.model.BankIndex;
 import com.wynnmestorage.model.BankItemEntry;
 import com.wynnmestorage.model.ItemCategory;
 import com.wynnmestorage.model.ItemClassifier;
 import com.wynnmestorage.model.ItemFilterQuery;
 import com.wynnmestorage.model.ItemMetadata;
+import com.wynnmestorage.model.ItemStat;
 import com.wynnmestorage.model.SlotRef;
 import com.wynnmestorage.model.WynnRarity;
 import com.wynnmestorage.session.BankSessionManager;
@@ -18,12 +22,16 @@ import com.wynnmestorage.ui.WynnIconButton.IconKind;
 import com.wynnmestorage.util.Loc;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalLong;
+import java.util.Set;
+import java.util.TreeSet;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.MenuAccess;
+import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
@@ -124,12 +132,18 @@ public final class WynnMeStorageScreen extends Screen implements MenuAccess<Ches
     private WynnIconButton btnDepositX;
     private WynnIconButton btnDepositAll;
 
-    // Filter / view state
+    // Filter / view state (extended filters persist across manual guide trips & bank reopenings in session)
+    private static final AdvancedFilterState PERSISTENT_ADV_FILTER = new AdvancedFilterState();
     private String searchText = "";
     private ItemCategory selectedCategory = ItemCategory.ALL;
     private WynnRarity selectedRarity = null;
     private Integer selectedPage = null;
     private int minStarFilter = 0;
+
+    // Advanced filters modal
+    private boolean showAdvancedFilters = false;
+    private AdvancedFiltersOverlay advancedFiltersOverlay;
+    private List<String> cachedBankStatNames = List.of();
 
     // Settings (fallback when Mod Menu + Cloth Config are absent) & close-time 3-second warning modal
     private boolean showSettingsOverlay = false;
@@ -165,7 +179,8 @@ public final class WynnMeStorageScreen extends Screen implements MenuAccess<Ches
         STAR,
         MERGE,
         SORT_DESC,
-        SORT_ASC
+        SORT_ASC,
+        FILTER
     }
 
     private record RectChip(
@@ -497,6 +512,28 @@ public final class WynnMeStorageScreen extends Screen implements MenuAccess<Ches
         rebuildQuickAmountChips(dx, chipsY, dw);
         rebuildSettingsChips();
 
+        WynnTradeCache.get().ensureLoaded(false);
+        advancedFiltersOverlay = new AdvancedFiltersOverlay(
+                this.font,
+                PERSISTENT_ADV_FILTER,
+                () -> {
+                    this.filterDirty = true;
+                    this.scrollPixels = 0;
+                    rebuildFilterChips();
+                },
+                () -> {
+                    WynnTradeCache.get().ensureLoaded(true);
+                    this.lastBuiltRevision = -1;
+                    this.filterDirty = true;
+                    rebuildFilterChips();
+                },
+                () -> {
+                    this.showAdvancedFilters = false;
+                    rebuildFilterChips();
+                });
+        advancedFiltersOverlay.layout(panelX, panelY, panelW, panelH);
+        advancedFiltersOverlay.setAvailableBankStats(cachedBankStatNames);
+
         this.filterDirty = true;
     }
 
@@ -744,6 +781,55 @@ public final class WynnMeStorageScreen extends Screen implements MenuAccess<Ches
                     cfg.save();
                     filterDirty = true;
                     rebuildFilterChips();
+                }));
+        x += sortW + 3;
+
+        int advCount = PERSISTENT_ADV_FILTER.activeFilterCount();
+        String advLabel = advCount > 0
+                ? Loc.trOr("wynnmestorage.filter.advanced_count", "Filters (%s)", advCount)
+                : Loc.trOr("wynnmestorage.filter.advanced", "Filters");
+        int advW = Math.max(58, font.width(advLabel) + 18);
+        int maxRight = panelX + panelW - 58;
+        if (x + advW > maxRight) {
+            advW = Math.max(46, maxRight - x);
+        }
+        filterChips.add(new RectChip(
+                x,
+                y,
+                advW,
+                h,
+                advLabel,
+                ChipIconKind.FILTER,
+                ItemStack.EMPTY,
+                advCount > 0 ? COL_EMERALD : COL_GOLD,
+                Loc.trOr(
+                        "wynnmestorage.filter.advanced.tooltip",
+                        "Extended filters: stats, level, ingredient professions & WynnTrade market price (RMB to reset)"),
+                advCount > 0 || showAdvancedFilters,
+                false,
+                () -> {
+                    WynnTradeCache.get().ensureLoaded(false);
+                    showSettingsOverlay = false;
+                    showRiskWarningModal = false;
+                    showAdvancedFilters = !showAdvancedFilters;
+                    if (showAdvancedFilters && advancedFiltersOverlay != null) {
+                        if (searchBox != null) searchBox.setFocused(false);
+                        if (amountBox != null) amountBox.setFocused(false);
+                        advancedFiltersOverlay.setAvailableBankStats(cachedBankStatNames);
+                        advancedFiltersOverlay.layout(panelX, panelY, panelW, panelH);
+                    }
+                    rebuildFilterChips();
+                },
+                () -> {
+                    if (!PERSISTENT_ADV_FILTER.isEmpty()) {
+                        PERSISTENT_ADV_FILTER.reset();
+                        filterDirty = true;
+                        scrollPixels = 0;
+                        if (advancedFiltersOverlay != null) {
+                            advancedFiltersOverlay.rebuildControls();
+                        }
+                        rebuildFilterChips();
+                    }
                 }));
     }
 
@@ -1106,21 +1192,49 @@ public final class WynnMeStorageScreen extends Screen implements MenuAccess<Ches
         filterDirty = false;
 
         ModConfig cfg = ModConfig.get();
+        WynnTradeCache tradeCache = WynnTradeCache.get();
+        tradeCache.ensureLoaded(false);
+
         List<BankItemEntry> all = index.buildEntries(cfg.groupIdenticalItems);
         totalUnfilteredEntries = all.size();
         if (revChanged) {
             cachedFreeableSlots = CompactionPlanner.totalFreeableSlots(index);
+            Set<String> statSet = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+            for (BankItemEntry e : all) {
+                for (ItemStat st : e.metadata().stats()) {
+                    if (!st.displayName().isEmpty()) {
+                        statSet.add(st.displayName());
+                    }
+                }
+            }
+            cachedBankStatNames = List.copyOf(statSet);
+            if (advancedFiltersOverlay != null) {
+                advancedFiltersOverlay.setAvailableBankStats(cachedBankStatNames);
+            }
         }
 
         ItemFilterQuery query = ItemFilterQuery.parse(searchText);
         List<BankItemEntry> matched = new ArrayList<>();
         for (BankItemEntry entry : all) {
-            if (query.matches(entry, selectedCategory, selectedRarity, selectedPage, minStarFilter, cfg.searchLore)) {
+            if (query.matches(
+                    entry,
+                    selectedCategory,
+                    selectedRarity,
+                    selectedPage,
+                    minStarFilter,
+                    cfg.searchLore,
+                    PERSISTENT_ADV_FILTER,
+                    tradeCache)) {
                 matched.add(entry);
             }
         }
         // Pinned items ALWAYS sort to the front regardless of sort mode or direction (never bypassing filters!)
-        matched.sort(ItemFilterQuery.comparator(cfg.sortMode, cfg.sortDescending, e -> cfg.isPinned(e.pinKey())));
+        matched.sort(ItemFilterQuery.comparator(
+                cfg.sortMode,
+                cfg.sortDescending,
+                e -> cfg.isPinned(e.pinKey()),
+                tradeCache,
+                PERSISTENT_ADV_FILTER.priceScopeTotalStack));
         this.filteredEntries = matched;
         updateScrollBounds();
     }
@@ -1295,10 +1409,12 @@ public final class WynnMeStorageScreen extends Screen implements MenuAccess<Ches
         // Standard widgets + WynnIconButtons
         super.extractRenderState(g);
 
-        // Settings modal & 3-second Risk Warning Modal on upper strata
-        if (showSettingsOverlay || showRiskWarningModal) {
+        // Modals (Advanced Filters, Settings & 3-second Risk Warning Modal) on upper strata
+        if (showAdvancedFilters || showSettingsOverlay || showRiskWarningModal) {
             g.nextStratum();
-            if (showSettingsOverlay) {
+            if (showAdvancedFilters && advancedFiltersOverlay != null) {
+                advancedFiltersOverlay.render(g, panelX, panelY, panelW, panelH, mouseX, mouseY);
+            } else if (showSettingsOverlay) {
                 renderSettingsOverlay(g, mouseX, mouseY);
             }
             if (showRiskWarningModal) {
@@ -1318,7 +1434,7 @@ public final class WynnMeStorageScreen extends Screen implements MenuAccess<Ches
     }
 
     private String renderChips(GuiGraphicsExtractor g, List<RectChip> chips, int mouseX, int mouseY) {
-        boolean modalOpen = showSettingsOverlay || showRiskWarningModal;
+        boolean modalOpen = showAdvancedFilters || showSettingsOverlay || showRiskWarningModal;
         String hoveredTip = null;
         for (RectChip chip : chips) {
             boolean hover = !modalOpen && chip.contains(mouseX, mouseY);
@@ -1427,6 +1543,13 @@ public final class WynnMeStorageScreen extends Screen implements MenuAccess<Ches
                 g.fill(x, y + 3, x + 6, y + 4, COL_TEXT);
                 g.fill(x, y + 5, x + 8, y + 6, col);
             }
+            case FILTER -> {
+                // Crisp 8x8 funnel filter icon
+                g.fill(x, y, x + 8, y + 2, col);
+                g.fill(x + 1, y + 2, x + 7, y + 3, col);
+                g.fill(x + 2, y + 3, x + 6, y + 4, COL_TEXT);
+                g.fill(x + 3, y + 4, x + 5, y + 8, col);
+            }
             default -> {}
         }
     }
@@ -1436,7 +1559,7 @@ public final class WynnMeStorageScreen extends Screen implements MenuAccess<Ches
         int innerTop = gridY + 2;
         int innerRight = gridX + gridW - SCROLLBAR_W - 3;
         int innerBottom = gridY + gridH - 2;
-        boolean modalOpen = showSettingsOverlay || showRiskWarningModal;
+        boolean modalOpen = showAdvancedFilters || showSettingsOverlay || showRiskWarningModal;
         boolean inViewport = !modalOpen
                 && mouseX >= innerLeft
                 && mouseX < innerRight
@@ -1661,7 +1784,7 @@ public final class WynnMeStorageScreen extends Screen implements MenuAccess<Ches
             g.text(font, hint, invPanelX + invPanelW - hw - 5, invPanelY + 3, COL_MUTED, false);
         }
 
-        boolean modalOpen = showSettingsOverlay || showRiskWarningModal;
+        boolean modalOpen = showAdvancedFilters || showSettingsOverlay || showRiskWarningModal;
         ItemStack hovered = null;
         int end = Math.min(StorageType.PLAYER_INV_END, menu.slots.size());
         for (int slot = StorageType.PLAYER_INV_START; slot < end; slot++) {
@@ -1736,11 +1859,16 @@ public final class WynnMeStorageScreen extends Screen implements MenuAccess<Ches
             g.text(font, invStr, dx + dw - invW - 4, cardY + 24, inInv > 0 ? COL_GOLD : COL_MUTED, false);
 
             List<SlotRef> locs = mgr.bankIndex().findMatchingLocations(selectedTemplate);
+            OptionalLong unitPrice = WynnTradeCache.get().lookupUnitPrice(meta);
             if (!locs.isEmpty()) {
                 BankItemEntry tmp = new BankItemEntry(selectedTemplate, meta, inBank, locs, true);
+                String pricePart = unitPrice.isPresent() ? " • " + WynnCurrency.formatCompact(unitPrice.getAsLong()) : "";
                 String pg = font.plainSubstrByWidth(
-                        Loc.trOr("wynnmestorage.ui.dock.pages", "Pg: %s", tmp.pagesSummary()), dw - 8);
-                g.text(font, pg, dx + 4, cardY + 34, COL_MUTED, false);
+                        Loc.trOr("wynnmestorage.ui.dock.pages", "Pg: %s", tmp.pagesSummary()) + pricePart, dw - 8);
+                g.text(font, pg, dx + 4, cardY + 34, unitPrice.isPresent() ? COL_GOLD : COL_MUTED, false);
+            } else if (unitPrice.isPresent()) {
+                String pr = font.plainSubstrByWidth(WynnCurrency.formatCompact(unitPrice.getAsLong()), dw - 8);
+                g.text(font, pr, dx + 4, cardY + 34, COL_GOLD, false);
             }
         }
 
@@ -1903,6 +2031,29 @@ public final class WynnMeStorageScreen extends Screen implements MenuAccess<Ches
                     .withStyle(ChatFormatting.GRAY)
                     .append(Component.literal(String.valueOf(inInv)).withStyle(ChatFormatting.GOLD)));
         }
+        String profs = entry.metadata().professionsSummary();
+        if (!profs.isEmpty()) {
+            lines.add(Loc.comp("wynnmestorage.tooltip.professions")
+                    .withStyle(ChatFormatting.GRAY)
+                    .append(Component.literal(profs).withStyle(ChatFormatting.AQUA)));
+        }
+        OptionalLong unitPrice = WynnTradeCache.get().lookupUnitPrice(entry.metadata());
+        if (unitPrice.isPresent()) {
+            long up = unitPrice.getAsLong();
+            String priceText = WynnCurrency.formatCompact(up);
+            if (entry.totalCount() > 1) {
+                long stackPrice = up * entry.totalCount();
+                lines.add(Loc.comp("wynnmestorage.tooltip.market_price")
+                        .withStyle(ChatFormatting.GRAY)
+                        .append(Component.literal(priceText).withStyle(ChatFormatting.YELLOW))
+                        .append(Loc.comp("wynnmestorage.tooltip.market_stack", WynnCurrency.formatCompact(stackPrice))
+                                .withStyle(ChatFormatting.GOLD)));
+            } else {
+                lines.add(Loc.comp("wynnmestorage.tooltip.market_price")
+                        .withStyle(ChatFormatting.GRAY)
+                        .append(Component.literal(priceText).withStyle(ChatFormatting.YELLOW)));
+            }
+        }
         boolean pinned = ModConfig.get().isPinned(entry.pinKey());
         lines.add(Loc.comp(pinned ? "wynnmestorage.tooltip.pinned" : "wynnmestorage.tooltip.pin_hint")
                 .withStyle(pinned ? ChatFormatting.GOLD : ChatFormatting.GRAY));
@@ -1918,6 +2069,14 @@ public final class WynnMeStorageScreen extends Screen implements MenuAccess<Ches
         lines.add(Loc.comp("wynnmestorage.tooltip.in_bank")
                 .withStyle(ChatFormatting.GRAY)
                 .append(Component.literal(String.valueOf(inBank)).withStyle(ChatFormatting.GREEN)));
+        ItemMetadata invMeta = ItemClassifier.classify(stack);
+        OptionalLong unitPrice = WynnTradeCache.get().lookupUnitPrice(invMeta);
+        if (unitPrice.isPresent()) {
+            long up = unitPrice.getAsLong();
+            lines.add(Loc.comp("wynnmestorage.tooltip.market_price")
+                    .withStyle(ChatFormatting.GRAY)
+                    .append(Component.literal(WynnCurrency.formatCompact(up)).withStyle(ChatFormatting.YELLOW)));
+        }
         lines.add(Loc.comp("wynnmestorage.tooltip.inv_actions")
                 .withStyle(ChatFormatting.GOLD));
         g.setTooltipForNextFrame(this.font, lines, stack.getTooltipImage(), mouseX, mouseY);
@@ -1962,7 +2121,12 @@ public final class WynnMeStorageScreen extends Screen implements MenuAccess<Ches
             return true;
         }
 
-        // 2. Settings overlay (edits draft; closing checks once whether restricted options were added)
+        // 2. Advanced Filters modal overlay
+        if (showAdvancedFilters && advancedFiltersOverlay != null) {
+            return advancedFiltersOverlay.mouseClicked(event, isDoubleClick);
+        }
+
+        // 3. Settings overlay (edits draft; closing checks once whether restricted options were added)
         if (showSettingsOverlay) {
             for (RectChip chip : settingsChips) {
                 if (chip.contains(mx, my)) {
@@ -2074,6 +2238,9 @@ public final class WynnMeStorageScreen extends Screen implements MenuAccess<Ches
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (showAdvancedFilters && advancedFiltersOverlay != null) {
+            return advancedFiltersOverlay.mouseScrolled(mouseX, mouseY, scrollY);
+        }
         if (showSettingsOverlay || showRiskWarningModal) {
             return true;
         }
@@ -2098,6 +2265,9 @@ public final class WynnMeStorageScreen extends Screen implements MenuAccess<Ches
                 }
                 return true;
             }
+            if (showAdvancedFilters && advancedFiltersOverlay != null) {
+                return advancedFiltersOverlay.keyPressed(event);
+            }
             if (showSettingsOverlay) {
                 attemptCloseSettingsOverlay();
                 return true;
@@ -2114,6 +2284,9 @@ public final class WynnMeStorageScreen extends Screen implements MenuAccess<Ches
             return true;
         }
 
+        if (showAdvancedFilters && advancedFiltersOverlay != null) {
+            return advancedFiltersOverlay.keyPressed(event);
+        }
         if (showRiskWarningModal || showSettingsOverlay) {
             return true;
         }
@@ -2160,6 +2333,14 @@ public final class WynnMeStorageScreen extends Screen implements MenuAccess<Ches
         if (amountBox != null && parsedAmount() <= 0) {
             amountBox.setValue("1");
         }
+    }
+
+    @Override
+    public boolean charTyped(CharacterEvent event) {
+        if (showAdvancedFilters && advancedFiltersOverlay != null) {
+            return advancedFiltersOverlay.charTyped(event);
+        }
+        return super.charTyped(event);
     }
 
     private boolean isSelected(ItemStack stack) {

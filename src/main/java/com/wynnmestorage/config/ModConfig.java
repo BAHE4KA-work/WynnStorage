@@ -22,6 +22,7 @@ public final class ModConfig {
     public boolean enabledByDefault = true;
     public boolean cacheEnabled = true;
     public boolean searchLore = true;
+    public String wynnTradeCacheDir = ""; // Blank = auto-detect D:\Dev\Projects\pet-wynntrade if present
 
     // Restricted / server-rule-sensitive toggles (ALL default to safe values!)
     public boolean manualGuidedMode = true;       // true = 100% manual guide (safe); false = auto-clicks (restricted)
@@ -110,6 +111,9 @@ public final class ModConfig {
         }
         if (pinnedItems == null) {
             pinnedItems = new LinkedHashSet<>();
+        }
+        if (wynnTradeCacheDir == null) {
+            wynnTradeCacheDir = "";
         }
     }
 
